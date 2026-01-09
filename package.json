@@ -1,0 +1,23 @@
+{
+  "name": "led-control",
+  "version": "1.0.0",
+  "description": "LED control for DMX512 LED tubes on Raspberry Pi",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node examples/simple-test.js"
+  },
+  "keywords": [
+    "led",
+    "dmx512",
+    "raspberry-pi",
+    "lighting"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "artnet": "^1.4.0",
+    "dmx": "^0.2.3"
+  }
+}
+
