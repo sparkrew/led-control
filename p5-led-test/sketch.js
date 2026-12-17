@@ -1,6 +1,7 @@
 const byId = id => document.getElementById(id);
 const names = ["Off", "Rainbow", "Chase", "Breathing", "Mouse"];
-const storageKey = "led-control.tube2.v1";
+const defaultSecond = Array.from({length: 24}, (_, i) => 73 + i);
+const storageKey = "led-control.tube2.first25-48.v1";
 let first = [], second = [], marks = [];
 let mode = 0, step = 0, started = 0, sending = false;
 const black = [0, 0, 0];
@@ -92,6 +93,8 @@ async function setup() {
     byId("reverse").onclick = () => {
         byId("map").value = byId("map").value.trim().split(/[,\s]+/).reverse().join(",");
     };
+    second = defaultSecond.slice();
+    byId("map").value = second.join(",");
     const saved = localStorage.getItem(storageKey);
     if (saved && !validate(saved.split(",").map(Number))) {
         second = saved.split(",").map(Number);

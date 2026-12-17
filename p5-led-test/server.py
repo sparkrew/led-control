@@ -13,12 +13,7 @@ LOCAL_IP = "192.168.60.2"
 PORT = 6454
 
 # One-based RGB groups in physical order, starting at the cable end.
-PIXEL_MAP = [
-    73, 1, 75, 2, 77, 3,
-    79, 4, 81, 5, 83, 84,
-    85, 86, 87, 8, 89, 9,
-    91, 92, 93, 94, 95, 96,
-]
+PIXEL_MAP = list(range(25, 49))  # Lower tube, controller end to joint.
 
 BLACK = bytes(512)
 state = (BLACK, 0.0)
