@@ -1,78 +1,172 @@
-const NUM_LEDS = 24;
+const byId = id => document.getElementById(id);
+const names = ["Off", "Rainbow", "Chase", "Breathing", "Mouse"];
+const storageKey = "led-control.tube2.v1";
+let first = [], second = [], marks = [];
+let mode = 0, step = 0, started = 0, sending = false;
+const black = [0, 0, 0];
 
-let offset = 0;
-let sending = false;
-let mode = 1;
+function validate(groups) {
+    if (groups.length !== 24 || groups.some(n => !Number.isInteger(n) || n < 1 || n > 170)) {
+        return "Enter 24 RGB groups from 1 to 170. Zero means a section was never marked.";
+    }
+    const shared = groups.filter(n => first.includes(n));
+    if (shared.length) return "Shared with tube 1: " + shared.join(", ") + ". Check the pattern or use separate DMX addresses.";
+    if (new Set(groups).size !== 24) return "Repeated group on tube 2. Check the lit sections or address assignments.";
+    return "";
+}
 
-function setup() {
-    createCanvas(960, 300);
+function applyMap() {
+    const groups = byId("map").value.trim().split(/[,\s]+/).map(Number);
+    const problem = validate(groups);
+    if (problem) {
+        byId("status").textContent = problem;
+        return;
+    }
+    second = groups;
+    localStorage.setItem(storageKey, groups.join(","));
+    selectMode(2);
+}
+
+function selectMode(value) {
+    mode = value;
+    started = frameCount;
+    byId("wizard").hidden = mode !== "map";
+    byId("status").textContent = mode === "check" ? "Look for red sections on tube 2." :
+        mode === "map" ? "Record the white sections on tube 2." :
+        names[mode] + (second.length ? " · 48 pixels" : " · Tube 1 only until tube 2 is mapped");
+    [...byId("modes").children].forEach((button, i) =>
+        button.setAttribute("aria-pressed", String(mode === i)));
+}
+
+function displayStep() {
+    byId("step").textContent = "Pattern " + (step + 1) + " of 8";
+    byId("back").disabled = step === 0;
+    byId("next").textContent = step === 7 ? "Calculate map" : "Next";
+    [...byId("segments").children].forEach((button, i) =>
+        button.setAttribute("aria-pressed", String(Boolean(marks[i] & (1 << step)))));
+}
+
+async function setup() {
+    createCanvas(960, 150).parent("preview");
     frameRate(30);
     colorMode(HSB, 360, 100, 100);
+    try {
+        first = await (await fetch("/first-map")).json();
+    } catch {
+        byId("error").textContent = "Start server.py and open http://127.0.0.1:8000";
+        return;
+    }
+    names.forEach((label, i) => {
+        const button = document.createElement("button");
+        button.textContent = i + " · " + label;
+        button.onclick = () => selectMode(i);
+        byId("modes").appendChild(button);
+    });
+    for (let i = 0; i < 24; i++) {
+        const button = document.createElement("button");
+        button.textContent = i + 1;
+        button.onclick = () => {
+            marks[i] ^= 1 << step;
+            displayStep();
+        };
+        byId("segments").appendChild(button);
+    }
+    byId("check").onclick = () => selectMode("check");
+    byId("start").onclick = () => {
+        marks = Array(24).fill(0);
+        step = 0;
+        selectMode("map");
+        displayStep();
+    };
+    byId("back").onclick = () => { step--; displayStep(); };
+    byId("next").onclick = () => {
+        if (step < 7) {
+            step++;
+            displayStep();
+        } else {
+            byId("map").value = marks.join(",");
+            byId("status").textContent = validate(marks) || "Ready. Select Save and test chase.";
+        }
+    };
+    byId("apply").onclick = applyMap;
+    byId("reverse").onclick = () => {
+        byId("map").value = byId("map").value.trim().split(/[,\s]+/).reverse().join(",");
+    };
+    const saved = localStorage.getItem(storageKey);
+    if (saved && !validate(saved.split(",").map(Number))) {
+        second = saved.split(",").map(Number);
+        byId("map").value = saved;
+    }
+    selectMode(1);
+}
+
+function animation(i, count) {
+    const t = frameCount - started;
+    if (mode === 0) return black;
+    if (mode === 2) return i === floor(t / 4) % count ? [120, 120, 120] : black;
+    if (mode === 3) return [round(88 + 88 * sin(t * 0.08)), 0, 0];
+    if (mode === 4) {
+        const pos = constrain(floor(mouseX / width * count), 0, count - 1);
+        const level = max(0, 180 - abs(i - pos) * 60);
+        return [0, round(level * 0.83), level];
+    }
+    const c = color((i * 360 / count + t * 3) % 360, 100, 65);
+    return [round(red(c)), round(green(c)), round(blue(c))];
 }
 
 function draw() {
-    background(0, 0, 8);
-    const pixels = [];
-
-    for (let i = 0; i < NUM_LEDS; i++) {
-        let c;
-        if (mode === 1) {
-            // Moving rainbow
-            const hue = (i * 15 + offset) % 360;
-            c = color(hue, 100, 65);
-        } else if (mode === 2) {
-            // Moving white pixel
-            const position = floor(frameCount / 4) % NUM_LEDS;
-            c = color(0, 0, i === position ? 70 : 0);
-        } else if (mode === 3) {
-            // Breathing red
-            const brightness = 35 + 35 * sin(frameCount * 0.08);
-            c = color(0, 100, brightness);
-        } else if (mode === 4) {
-            // Mouse-controlled light
-            const position = constrain(floor(mouseX / width * NUM_LEDS), 0, NUM_LEDS - 1);
-            const distance = abs(i - position);
-            c = color(190, 100, max(0, 75 - distance * 25));
-        } else {
-            c = color(0, 0, 0);
+    if (!first.length) return;
+    background(0, 0, 5);
+    const probing = mode === "check" || mode === "map";
+    const rgb = [];
+    if (probing) {
+        for (let n = 1; n <= 170; n++) {
+            // Each of eight masks displays one bit of a one-based RGB group.
+            const c = mode === "check" ? (first.includes(n) ? [90, 0, 0] : [0, 0, 90]) :
+                ((n & (1 << step)) ? [55, 55, 55] : black);
+            rgb.push(...c);
         }
-
-        const x = (i + 0.5) * width / NUM_LEDS;
-        noStroke();
-        fill(c);
-        rectMode(CENTER);
-        rect(x, 115, 35, 85, 8);
-        pixels.push(round(red(c)), round(green(c)), round(blue(c)));
     }
-
-    offset = (offset + 3) % 360;
-    sendLEDs(pixels);
-
-    fill(0, 0, 100);
+    const order = first.concat(second);
+    noStroke();
     textAlign(CENTER);
-    textSize(16);
-    text("1: Rainbow    2: Chase    3: Breathing    4: Mouse    0: OFF", width / 2, 220);
-    text("Mode: " + mode, width / 2, 260);
+    for (let i = 0; i < 48; i++) {
+        const x = 10 + i * 19.6 + (i >= 24 ? 9 : 0);
+        if (i < order.length) {
+            const start = (order[i] - 1) * 3;
+            const c = probing ? rgb.slice(start, start + 3) : animation(i, order.length);
+            if (!probing) rgb.push(...c);
+            fill("rgb(" + c.join(",") + ")");
+        } else {
+            fill(220, 25, 18);
+        }
+        rect(x, 20, 16, 80, 4);
+    }
+    fill(0, 0, 100);
+    text("Tube 1 · 1–24", 240, 128);
+    text(second.length ? "Tube 2 · 25–48" : "Tube 2 · unmapped", 720, 128);
+    sendLEDs(probing, rgb);
 }
 
-async function sendLEDs(pixels) {
+async function sendLEDs(probing, pixels) {
     if (sending) return;
     sending = true;
     try {
-        const response = await fetch("/led", {
-            method: "POST",
-            body: new Uint8Array(pixels)
+        const headers = !probing && second.length ? {"X-Tube-Map": second.join(",")} : {};
+        const response = await fetch(probing ? "/probe" : "/led", {
+            method: "POST", headers, body: new Uint8Array(pixels)
         });
-        if (!response.ok) throw new Error("LED bridge HTTP " + response.status);
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        byId("error").textContent = "";
     } catch (error) {
-        console.error(error);
+        byId("error").textContent = "Bridge error: " + error.message;
     } finally {
         sending = false;
     }
 }
 
 function keyPressed() {
-    if (["0", "1", "2", "3", "4"].includes(key)) {
-        mode = Number(key);
+    if (first.length && document.activeElement !== byId("map") && /^[0-4]$/.test(key)) {
+        selectMode(Number(key));
     }
 }

@@ -1,21 +1,45 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <title>p5.js LED Test</title>
-    <script src="https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js"></script>
-    <style>
-        body {
-            background: #111;
-            color: white;
-            font-family: Arial, sans-serif;
-            text-align: center;
-        }
-        canvas { border-radius: 15px; }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Two-tube LED controller</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js"></script>
+  <style>
+    body { background:#10131a; color:#f4f6fc; font:16px/1.45 system-ui; margin:4vh auto; width:min(96%,1000px) }
+    canvas { width:100% !important; height:auto !important; border-radius:12px }
+    button,input { font:inherit; border:1px solid #556079; border-radius:7px; padding:8px; background:#222939; color:inherit }
+    button { cursor:pointer; margin:3px 1px }
+    button:hover,button[aria-pressed=true] { background:#96e4d4; color:#10131a }
+    input { width:100%; box-sizing:border-box; font:14px monospace }
+    #segments { display:grid; grid-template-columns:repeat(12,1fr) }
+    #error { color:#ffbc8a }
+    section { margin:18px 0; border-top:1px solid #445; padding-top:14px }
+    @media(max-width:600px){#segments{grid-template-columns:repeat(6,1fr)}}
+  </style>
 </head>
 <body>
-    <h2>p5.js LED Controller</h2>
-    <script src="sketch.js"></script>
+  <h1>LED tubes · 48 pixels</h1>
+  <div id="preview"></div>
+  <div id="modes"></div>
+  <p id="status" role="status">Loading controller…</p>
+  <p id="error" role="alert"></p>
+  <section>
+    <button id="check">Check addresses</button>
+    <button id="start">Map tube 2</button>
+    <p>Check addresses lights tube 1 red and all other RGB groups blue. If any section of tube 2 is red, it shares an address with tube 1. Shared sections cannot move independently on this cable.</p>
+    <div id="wizard" hidden>
+      <strong id="step"></strong>
+      <p>Click every lit section on tube 2. Count from the joint (1) to the far end (24). Ignore tube 1.</p>
+      <div id="segments"></div>
+      <button id="back">Back</button>
+      <button id="next">Next</button>
+    </div>
+  </section>
+  <label for="map">Tube 2 · 24 RGB groups in order from the joint</label>
+  <input id="map" autocomplete="off" placeholder="Use Map tube 2 or enter 24 comma-separated group numbers">
+  <button id="apply">Save and test chase</button>
+  <button id="reverse">Reverse order</button>
+  <script src="sketch.js"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
-"""Local p5.js to Art-Net bridge for the 24-section RGB tube."""
+"""Local p5.js to Art-Net bridge for two daisy-chained RGB tubes."""
+import json
 import socket
 import struct
 import threading
@@ -23,9 +24,9 @@ BLACK = bytes(512)
 state = (BLACK, 0.0)
 
 
-def map_pixels(rgb):
+def map_pixels(rgb, addresses=PIXEL_MAP):
     frame = bytearray(512)
-    for i, address in enumerate(PIXEL_MAP):
+    for i, address in enumerate(addresses):
         start = (address - 1) * 3
         frame[start:start + 3] = rgb[i * 3:i * 3 + 3]
     return bytes(frame)
@@ -57,20 +58,49 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(Path(__file__).parent.resolve()), **kwargs)
 
+    def do_GET(self):
+        if self.path == "/first-map":
+            body = json.dumps(PIXEL_MAP).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        super().do_GET()
+
     def do_POST(self):
         global state
-        if self.path != "/led":
+        if self.path == "/probe":
+            # Calibration lights one set of RGB groups at a time on the chain.
+            addresses = range(1, 171)
+        elif self.path == "/led":
+            addresses = PIXEL_MAP
+            if "X-Tube-Map" in self.headers:
+                try:
+                    second = [int(x) for x in self.headers["X-Tube-Map"].split(",")]
+                except ValueError:
+                    self.send_error(400, "Invalid group numbers")
+                    return
+                addresses = PIXEL_MAP + second
+                if (len(addresses) != 48 or len(set(addresses)) != 48
+                        or not all(1 <= a <= 170 for a in addresses)):
+                    self.send_error(400, "Need 48 distinct RGB groups from 1 to 170")
+                    return
+        else:
             self.send_error(404)
             return
-        if self.headers.get("Content-Length") != "72":
+
+        size = 3 * len(addresses)
+        if self.headers.get("Content-Length") != str(size):
             self.send_error(400)
             return
-        rgb = self.rfile.read(72)
-        if len(rgb) != 72:
+        rgb = self.rfile.read(size)
+        if len(rgb) != size:
             self.send_error(400)
             return
 
-        state = (map_pixels(rgb), time.monotonic())
+        state = (map_pixels(rgb, addresses), time.monotonic())
         self.send_response(204)
         self.end_headers()
 
