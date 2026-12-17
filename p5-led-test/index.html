@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Two-tube LED controller</title>
+  <title>Four-tube LED controller</title>
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js"></script>
   <style>
     body { background:#10131a; color:#f4f6fc; font:16px/1.45 system-ui; margin:4vh auto; width:min(96%,1000px) }
@@ -12,34 +12,33 @@
     button { cursor:pointer; margin:3px 1px }
     button:hover,button[aria-pressed=true] { background:#96e4d4; color:#10131a }
     input { width:100%; box-sizing:border-box; font:14px monospace }
-    #segments { display:grid; grid-template-columns:repeat(12,1fr) }
+    #segments > div { display:grid; grid-template-columns:repeat(12,1fr) }
+    label {display:block;margin:12px 0 4px}
     #error { color:#ffbc8a }
     section { margin:18px 0; border-top:1px solid #445; padding-top:14px }
-    @media(max-width:600px){#segments{grid-template-columns:repeat(6,1fr)}}
+    @media(max-width:600px){#segments > div{grid-template-columns:repeat(6,1fr)}}
   </style>
 </head>
 <body>
-  <h1>LED tubes · 48 pixels</h1>
+  <h1>LED tubes · 4 × 24 pixels</h1>
   <div id="preview"></div>
   <div id="modes"></div>
   <p id="status" role="status">Loading controller…</p>
   <p id="error" role="alert"></p>
   <section>
     <button id="check">Check addresses</button>
-    <button id="start">Map tube 2</button>
-    <p>Check addresses lights tube 1 red and all other RGB groups blue. If any section of tube 2 is red, it shares an address with tube 1. Shared sections cannot move independently on this cable.</p>
+    <button id="start">Map tubes 3 and 4</button>
+    <p>Check shows tube 1 in red, tube 2 in blue, saved tubes 3 and 4 in green and amber, and unused groups in white. Matching colors on different tubes can indicate shared addresses.</p>
     <div id="wizard" hidden>
       <strong id="step"></strong>
-      <p>Click every lit section on tube 2. Count from the joint (1) to the far end (24). Ignore tube 1.</p>
+      <p>Mark the white sections of each new tube. Count from 1 at its input to 24 at its output. Leave dark sections unmarked. You can also photograph all eight patterns and enter the decoded groups below.</p>
       <div id="segments"></div>
       <button id="back">Back</button>
       <button id="next">Next</button>
     </div>
   </section>
-  <label for="map">Tube 2 · 24 RGB groups in order from the joint</label>
-  <input id="map" autocomplete="off" placeholder="Use Map tube 2 or enter 24 comma-separated group numbers">
+  <div id="fields"></div>
   <button id="apply">Save and test chase</button>
-  <button id="reverse">Reverse order</button>
   <script src="sketch.js"></script>
 </body>
 </html>

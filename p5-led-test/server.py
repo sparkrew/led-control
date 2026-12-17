@@ -1,4 +1,4 @@
-"""Local p5.js to Art-Net bridge for two daisy-chained RGB tubes."""
+"""Local p5.js to Art-Net bridge for up to four daisy-chained RGB tubes."""
 import json
 import socket
 import struct
@@ -73,14 +73,15 @@ class Handler(SimpleHTTPRequestHandler):
             addresses = PIXEL_MAP
             if "X-Tube-Map" in self.headers:
                 try:
-                    second = [int(x) for x in self.headers["X-Tube-Map"].split(",")]
+                    extra = [int(x) for x in self.headers["X-Tube-Map"].split(",")]
                 except ValueError:
                     self.send_error(400, "Invalid group numbers")
                     return
-                addresses = PIXEL_MAP + second
-                if (len(addresses) != 48 or len(set(addresses)) != 48
+                addresses = PIXEL_MAP + extra
+                if (len(extra) not in (24, 48, 72)
+                        or len(set(addresses)) != len(addresses)
                         or not all(1 <= a <= 170 for a in addresses)):
-                    self.send_error(400, "Need 48 distinct RGB groups from 1 to 170")
+                    self.send_error(400, "Use 24 distinct RGB groups per tube from 1 to 170")
                     return
         else:
             self.send_error(404)

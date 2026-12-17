@@ -1,50 +1,66 @@
 const byId = id => document.getElementById(id);
 const names = ["Off", "Rainbow", "Chase", "Breathing", "Mouse"];
-const defaultSecond = Array.from({length: 24}, (_, i) => 73 + i);
 const storageKey = "led-control.tube2.first25-48.v1";
-let first = [], second = [], marks = [];
-let mode = 0, step = 0, started = 0, sending = false;
 const black = [0, 0, 0];
+const colors = [[55,0,0], [0,0,55], [0,55,0], [55,25,0]];
+let first = [], extra = [], marks = [];
+let mode = 0, step = 0, started = 0, sending = false;
+const field = t => byId("map" + t);
+const range = start => Array.from({length:24}, (_, i) => start + i);
 
-function validate(groups) {
-    if (groups.length !== 24 || groups.some(n => !Number.isInteger(n) || n < 1 || n > 170)) {
-        return "Enter 24 RGB groups from 1 to 170. Zero means a section was never marked.";
+function parse(text) {
+    if (!text.trim()) return [];
+    const values = text.trim().split(/[,\s]+/).map(Number);
+    return values.length === 1 ? range(values[0]) : values;
+}
+
+function readMaps() {
+    const used = new Set(first);
+    const result = [];
+    for (let t = 2; t <= 4; t++) {
+        const groups = parse(field(t).value);
+        if (!groups.length && t > 2) continue;
+        if (result.length !== (t - 2) * 24) throw Error("Map tube 3 before tube 4.");
+        if (groups.length !== 24 || groups.some(n => !Number.isInteger(n) || n < 1 || n > 170))
+            throw Error("Tube " + t + " needs 24 groups from 1 to 170. Check any unlit sections.");
+        for (const n of groups) {
+            if (used.has(n)) throw Error("Tube " + t + " repeats RGB group " + n + ". Check the marks or shared addresses.");
+            used.add(n);
+            result.push(n);
+        }
     }
-    const shared = groups.filter(n => first.includes(n));
-    if (shared.length) return "Shared with tube 1: " + shared.join(", ") + ". Check the pattern or use separate DMX addresses.";
-    if (new Set(groups).size !== 24) return "Repeated group on tube 2. Check the lit sections or address assignments.";
-    return "";
+    return result;
 }
 
 function applyMap() {
-    const groups = byId("map").value.trim().split(/[,\s]+/).map(Number);
-    const problem = validate(groups);
-    if (problem) {
-        byId("status").textContent = problem;
-        return;
+    try {
+        extra = readMaps();
+        for (let t = 2; t <= 4; t++) {
+            field(t).value = extra.slice((t-2)*24, (t-1)*24).join(",");
+            localStorage.setItem(storageKey + (t === 2 ? "" : "." + t), field(t).value);
+        }
+        selectMode(2);
+    } catch (err) {
+        byId("status").textContent = err.message;
     }
-    second = groups;
-    localStorage.setItem(storageKey, groups.join(","));
-    selectMode(2);
 }
 
 function selectMode(value) {
     mode = value;
     started = frameCount;
     byId("wizard").hidden = mode !== "map";
-    byId("status").textContent = mode === "check" ? "Look for red sections on tube 2." :
-        mode === "map" ? "Record the white sections on tube 2." :
-        names[mode] + (second.length ? " · 48 pixels" : " · Tube 1 only until tube 2 is mapped");
-    [...byId("modes").children].forEach((button, i) =>
-        button.setAttribute("aria-pressed", String(mode === i)));
+    byId("status").textContent = mode === "check" ? "Checking saved addresses" :
+        mode === "map" ? "Record tubes 3 and 4 together" :
+        names[mode] + " · " + (24 + extra.length) + " pixels mapped";
+    [...byId("modes").children].forEach((b,i) => b.setAttribute("aria-pressed", String(mode === i)));
 }
 
 function displayStep() {
     byId("step").textContent = "Pattern " + (step + 1) + " of 8";
     byId("back").disabled = step === 0;
     byId("next").textContent = step === 7 ? "Calculate map" : "Next";
-    [...byId("segments").children].forEach((button, i) =>
-        button.setAttribute("aria-pressed", String(Boolean(marks[i] & (1 << step)))));
+    document.querySelectorAll("#segments button").forEach((b,i) =>
+        b.setAttribute("aria-pressed", String(Boolean(marks[i] & (1 << step)))));
 }
 
 async function setup() {
@@ -57,24 +73,42 @@ async function setup() {
         byId("error").textContent = "Start server.py and open http://127.0.0.1:8000";
         return;
     }
-    names.forEach((label, i) => {
-        const button = document.createElement("button");
-        button.textContent = i + " · " + label;
-        button.onclick = () => selectMode(i);
-        byId("modes").appendChild(button);
+    names.forEach((label,i) => {
+        const b = document.createElement("button");
+        b.textContent = i + " · " + label;
+        b.onclick = () => selectMode(i);
+        byId("modes").appendChild(b);
     });
-    for (let i = 0; i < 24; i++) {
-        const button = document.createElement("button");
-        button.textContent = i + 1;
-        button.onclick = () => {
-            marks[i] ^= 1 << step;
-            displayStep();
-        };
-        byId("segments").appendChild(button);
+    for (let t = 2; t <= 4; t++) {
+        const label = document.createElement("label");
+        label.htmlFor = "map" + t;
+        label.textContent = "Tube " + t + " · first consecutive group or 24 groups in cable order";
+        const input = document.createElement("input");
+        input.id = label.htmlFor;
+        input.autocomplete = "off";
+        input.placeholder = "Leave blank if unmapped";
+        input.value = localStorage.getItem(storageKey + (t === 2 ? "" : "." + t)) ||
+            (t === 2 ? range(73).join(",") : "");
+        const reverse = document.createElement("button");
+        reverse.textContent = "Reverse tube " + t;
+        reverse.onclick = () => { input.value = parse(input.value).reverse().join(","); };
+        byId("fields").append(label, input, reverse);
+        if (t === 2) continue;
+        const row = document.createElement("div");
+        byId("segments").append("Tube " + t, row);
+        for (let i = 0; i < 24; i++) {
+            const b = document.createElement("button");
+            b.textContent = i + 1;
+            b.onclick = () => {
+                marks[(t-3)*24 + i] ^= 1 << step;
+                displayStep();
+            };
+            row.appendChild(b);
+        }
     }
     byId("check").onclick = () => selectMode("check");
     byId("start").onclick = () => {
-        marks = Array(24).fill(0);
+        marks = Array(48).fill(0);
         step = 0;
         selectMode("map");
         displayStep();
@@ -85,24 +119,20 @@ async function setup() {
             step++;
             displayStep();
         } else {
-            byId("map").value = marks.join(",");
-            byId("status").textContent = validate(marks) || "Ready. Select Save and test chase.";
+            field(3).value = marks.slice(0,24).join(",");
+            field(4).value = marks.slice(24).join(",");
+            try {
+                readMaps();
+                byId("status").textContent = "Ready. Select Save and test chase.";
+            } catch (err) {
+                byId("status").textContent = err.message;
+            }
         }
     };
     byId("apply").onclick = applyMap;
-    byId("reverse").onclick = () => {
-        byId("map").value = byId("map").value.trim().split(/[,\s]+/).reverse().join(",");
-    };
-    second = defaultSecond.slice();
-    byId("map").value = second.join(",");
-    const saved = localStorage.getItem(storageKey);
-    if (saved && !validate(saved.split(",").map(Number))) {
-        second = saved.split(",").map(Number);
-        byId("map").value = saved;
-    }
-    selectMode(1);
+    try { extra = readMaps(); selectMode(0); }
+    catch (err) { byId("status").textContent = err.message; }
 }
-
 function animation(i, count) {
     const t = frameCount - started;
     if (mode === 0) return black;
@@ -122,40 +152,40 @@ function draw() {
     background(0, 0, 5);
     const probing = mode === "check" || mode === "map";
     const rgb = [];
+    const order = first.concat(extra);
     if (probing) {
         for (let n = 1; n <= 170; n++) {
-            // Each of eight masks displays one bit of a one-based RGB group.
-            const c = mode === "check" ? (first.includes(n) ? [90, 0, 0] : [0, 0, 90]) :
-                ((n & (1 << step)) ? [55, 55, 55] : black);
+            const tube = Math.floor(order.indexOf(n) / 24);
+            const c = mode === "check" ? (colors[tube] || [22,22,22]) :
+                ((n & (1 << step)) ? [32,32,32] : black);
             rgb.push(...c);
         }
     }
-    const order = first.concat(second);
     noStroke();
     textAlign(CENTER);
-    for (let i = 0; i < 48; i++) {
-        const x = 10 + i * 19.6 + (i >= 24 ? 9 : 0);
+    for (let i = 0; i < 96; i++) {
+        const x = 6 + Math.floor(i/24)*240 + (i%24)*9.5;
         if (i < order.length) {
-            const start = (order[i] - 1) * 3;
-            const c = probing ? rgb.slice(start, start + 3) : animation(i, order.length);
+            const start = (order[i]-1)*3;
+            const c = probing ? rgb.slice(start,start+3) : animation(i,order.length);
             if (!probing) rgb.push(...c);
             fill("rgb(" + c.join(",") + ")");
-        } else {
-            fill(220, 25, 18);
-        }
-        rect(x, 20, 16, 80, 4);
+        } else fill(220,25,18);
+        rect(x,20,8,80,3);
     }
-    fill(0, 0, 100);
-    text("Tube 1 · 1–24", 240, 128);
-    text(second.length ? "Tube 2 · 25–48" : "Tube 2 · unmapped", 720, 128);
-    sendLEDs(probing, rgb);
+    fill(0,0,100);
+    for (let t = 0; t < 4; t++) {
+        const label = t*24 < order.length ? (t*24+1) + "–" + (t+1)*24 : "unmapped";
+        text("Tube " + (t+1) + " · " + label,120+t*240,128);
+    }
+    sendLEDs(probing,rgb);
 }
 
 async function sendLEDs(probing, pixels) {
     if (sending) return;
     sending = true;
     try {
-        const headers = !probing && second.length ? {"X-Tube-Map": second.join(",")} : {};
+        const headers = !probing && extra.length ? {"X-Tube-Map": extra.join(",")} : {};
         const response = await fetch(probing ? "/probe" : "/led", {
             method: "POST", headers, body: new Uint8Array(pixels)
         });
@@ -163,13 +193,10 @@ async function sendLEDs(probing, pixels) {
         byId("error").textContent = "";
     } catch (error) {
         byId("error").textContent = "Bridge error: " + error.message;
-    } finally {
-        sending = false;
-    }
+    } finally { sending = false; }
 }
 
 function keyPressed() {
-    if (first.length && document.activeElement !== byId("map") && /^[0-4]$/.test(key)) {
+    if (first.length && document.activeElement.tagName !== "INPUT" && /^[0-4]$/.test(key))
         selectMode(Number(key));
-    }
 }
