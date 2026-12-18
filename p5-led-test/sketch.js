@@ -1,12 +1,19 @@
 const byId = id => document.getElementById(id);
 const names = ["Off", "Rainbow", "Chase", "Breathing", "Mouse"];
-const storageKey = "led-control.tube2.first25-48.v1";
+const storageKey = "led-control.square96.v1";
 const black = [0, 0, 0];
 const colors = [[55,0,0], [0,0,55], [0,55,0], [55,25,0]];
 let first = [], extra = [], marks = [];
 let mode = 0, step = 0, started = 0, sending = false;
 const field = t => byId("map" + t);
 const range = start => Array.from({length:24}, (_, i) => start + i);
+
+// Tube 1 comes from /first-map. Physical section 7 of tube 4 skips group 55.
+const defaults = {
+    2: range(73),
+    3: range(1),
+    4: range(49).map(group => group === 55 ? 115 : group)
+};
 
 function parse(text) {
     if (!text.trim()) return [];
@@ -37,7 +44,7 @@ function applyMap() {
         extra = readMaps();
         for (let t = 2; t <= 4; t++) {
             field(t).value = extra.slice((t-2)*24, (t-1)*24).join(",");
-            localStorage.setItem(storageKey + (t === 2 ? "" : "." + t), field(t).value);
+            localStorage.setItem(storageKey + "." + t, field(t).value);
         }
         selectMode(2);
     } catch (err) {
@@ -87,8 +94,7 @@ async function setup() {
         input.id = label.htmlFor;
         input.autocomplete = "off";
         input.placeholder = "Leave blank if unmapped";
-        input.value = localStorage.getItem(storageKey + (t === 2 ? "" : "." + t)) ||
-            (t === 2 ? range(73).join(",") : "");
+        input.value = localStorage.getItem(storageKey + "." + t) ?? defaults[t].join(",");
         const reverse = document.createElement("button");
         reverse.textContent = "Reverse tube " + t;
         reverse.onclick = () => { input.value = parse(input.value).reverse().join(","); };
@@ -130,6 +136,10 @@ async function setup() {
         }
     };
     byId("apply").onclick = applyMap;
+    byId("restore").onclick = () => {
+        for (let t = 2; t <= 4; t++) field(t).value = defaults[t].join(",");
+        applyMap();
+    };
     try { extra = readMaps(); selectMode(0); }
     catch (err) { byId("status").textContent = err.message; }
 }
