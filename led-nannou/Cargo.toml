@@ -1,0 +1,13 @@
+[package]
+name = "led-square"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["preview"]
+preview = ["dep:nannou"]
+
+[dependencies]
+nannou = { version = "0.19", optional = true }
+ctrlc = { version = "3.4", features = ["termination"] }
+crossterm = "0.28"
